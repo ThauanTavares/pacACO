@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Pac-Man bioinspirado: ACO classico vs MsAACO (Cui et al., 2024) - SEM antiferomonio
-====================================================================================
+Pac-Man bioinspirado: ACO classico vs MsAACO (Cui et al., 2024) - VERSAO 1 (SEM antiferomonio)
+================================================================================================
 
-Mapa em grade 20x20, fantasmas fixos com colisao e 3 pontos aleatorios.
-Mostra as formigas calculando no mapa e depois executa a animacao do Pac-Man.
+Prioriza o menor caminho entre os pontos, passando proximo aos fantasmas se for mais curto.
 
 Modos:
   1 - Manual          : voce joga com as setas / WASD
-  2 - ACO classico    : formigas (Dorigo) calculam a rota e o Pac-Man executa
+  2 - ACO classico    : formigas (Dorigo) calculam a rota curta
   3 - MsAACO (artigo) : ACO do artigo com as 4 estrategias
   4 - Comparacao      : voce joga primeiro, depois roda ACO classico e MsAACO
-                        nos mesmos pontos para comparar custo, tamanho e tempo
+                        nos mesmos pontos e fantasmas
 
 Uso:
     pip install pygame
-    python3 pacman_aco_v1_sem_antiferomonio.py
-    python3 pacman_aco_v1_sem_antiferomonio.py --compare
-    python3 pacman_aco_v1_sem_antiferomonio.py --benchmark 5
+    python3 pacman_v1_sem_antiferomonio.py
+    python3 pacman_v1_sem_antiferomonio.py --compare
+    python3 pacman_v1_sem_antiferomonio.py --benchmark 5
 """
 import argparse
 import heapq
@@ -506,7 +505,7 @@ class Game:
         import pygame
         self.pg = pygame
         pygame.init()
-        pygame.display.set_caption("Pac-Man (Sem Antiferomonio) - ACO x MsAACO")
+        pygame.display.set_caption("Pac-Man V1 (Sem Antiferomonio) - Caminho Curto")
         self.grid, self.params = grid, params
         self.W = grid.w * CELL
         self.H = max(grid.h * CELL, 660)
@@ -848,8 +847,8 @@ class Game:
             if t in self.eaten:
                 continue
             cx, cy = self.cell_center(t)
-            pg.draw.circle(self.screen, RED, (cx, cy), CELL * 0.30 * pulse)
-            pg.draw.circle(self.screen, (255, 160, 160), (cx - 3, cy - 3), 3)
+            pg.draw.circle(self.screen, GREEN, (cx, cy), CELL * 0.30 * pulse)
+            pg.draw.circle(self.screen, (190, 255, 210), (cx - 3, cy - 3), 3)
             label = NAMES[n + 1]
             if self.result:
                 label = str(self.result["order"].index(n + 1) + 1)
@@ -865,11 +864,11 @@ class Game:
         x = self.W + 14
         pg.draw.rect(self.screen, (16, 16, 30), (self.W, 0, PANEL, self.H))
         pg.draw.line(self.screen, WALL_EDGE, (self.W, 0), (self.W, self.H), 2)
-        y = self.text("PAC-MAN (SEM ANTIFEROMONIO)", x, 12, YELLOW, self.mid)
+        y = self.text("PAC-MAN V1 (SEM ANTIFEROM.)", x, 12, YELLOW, self.mid)
         y = self.text(f"Modo: {MODE_NAMES.get(self.mode, '-')}", x, y + 4, CYAN)
         if self.current_step_label:
             y = self.text(f"Etapa atual: {self.current_step_label}", x, y, WHITE)
-        y = self.text(f"Pontos comidos: {len(self.eaten)}/3   Passos: {self.steps}", x, y)
+        y = self.text(f"Frutas (verde): {len(self.eaten)}/3  Passos: {self.steps}", x, y, GREEN)
         y = self.text(f"Velocidade: {self.speed:.0f} cel/s" + ("   [PAUSADO]" if self.paused else ""), x, y)
         y += 6
 
@@ -880,7 +879,7 @@ class Game:
         elif self.result:
             r = self.result
             ordem = " -> ".join(["P"] + [NAMES[i] for i in r["order"]])
-            y = self.text("ROTA PLANEJADA", x, y, GREEN, self.mid)
+            y = self.text("ROTA PLANEJADA (CURTA)", x, y, GREEN, self.mid)
             y = self.text(f"Ordem: {ordem}", x, y)
             y = self.text(f"Custo/Tam: {r['length']:.2f}   Curvas: {r['turns']}", x, y)
             y = self.text(f"Tempo: {r['elapsed']:.2f}s   Conv: it {r['conv_mean']:.1f}", x, y)
@@ -890,7 +889,7 @@ class Game:
             y = self.text("COMPARACAO (MESMA RODADA)", x, y, YELLOW, self.mid)
             for m in self.compare_metrics:
                 y = self.text(
-                    f"{m['label'][:12]:<12} tam={m['length']:>5.1f} c={m['turns']:>2} {m['elapsed']:>4.2f}s",
+                    f"{m['label'][:12]:<12} tam={m['length']:>5.1f} c={m['turns']:>2} {m['status']}",
                     x, y, CYAN
                 )
 
@@ -903,19 +902,19 @@ class Game:
     def draw_menu(self):
         self.screen.fill(BG)
         cx = (self.W + PANEL) // 2
-        s = self.big.render("PAC-MAN (SEM ANTIFEROMONIO)", True, YELLOW)
+        s = self.big.render("PAC-MAN V1 (SEM ANTIFEROMONIO)", True, YELLOW)
         self.screen.blit(s, (cx - s.get_width() / 2, 100))
         items = [
             ("1", "Manual", "jogue com as setas"),
-            ("2", "ACO classico", "formigas calculam e o Pac-Man executa"),
+            ("2", "ACO classico", "busca caminho curto (ignora fantasmas)"),
             ("3", "MsAACO", "ACO do artigo (Cui et al., 2024)"),
             ("4", "Comparacao (1 -> 2 -> 3)", "jogue e veja ACO classico e MsAACO em seguida"),
         ]
         y = 200
         for k, name, desc in items:
             s = self.mid.render(f"[{k}] {name}", True, CYAN)
-            self.screen.blit(s, (cx - 280, y))
-            self.text(desc, cx - 280 + 20, y + 28, GRAY)
+            self.screen.blit(s, (cx - 300, y))
+            self.text(desc, cx - 300 + 20, y + 28, GRAY)
             y += 72
         self.text("ESC sai", cx - 30, self.H - 40, GRAY)
 

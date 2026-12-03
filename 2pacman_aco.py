@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Pac-Man bioinspirado: ACO classico vs MsAACO (Cui et al., 2024) - COM antiferomonio
-===================================================================================
+Pac-Man bioinspirado: ACO classico vs MsAACO (Cui et al., 2024) - VERSAO 2 (COM antiferomonio)
+================================================================================================
 
-Mapa em grade 20x20, campo de antiferomonio ao redor dos fantasmas fixos,
-avaliacao de penalidade na rota e na ordem dos pontos, colisao ativa e 3 pontos.
+Quando a forca do antiferomonio (anti_weight) e o raio (anti_radius) sao altos,
+o Pac-Man evita ao maximo as redondezas dos fantasmas e faz o desvio largo,
+mesmo existindo um caminho bem mais curto perto deles.
 
-Modos:
-  1 - Manual          : voce joga com as setas / WASD
-  2 - ACO classico    : formigas (Dorigo) calculam a rota com antiferomonio
-  3 - MsAACO (artigo) : ACO do artigo com as 4 estrategias + antiferomonio
-  4 - Comparacao      : voce joga primeiro, depois roda ACO classico e MsAACO
-                        nos mesmos pontos para comparar custo, tamanho e tempo
+Teclas extras para demonstracao:
+  [ / ]  diminuir / aumentar forca do antiferomonio (anti_weight)
+  { / }  diminuir / aumentar raio do antiferomonio (anti_radius)
+  R      recalcula nos mesmos pontos e fantasmas com os novos parametros
 
 Uso:
     pip install pygame
-    python3 pacman_aco_v2_com_antiferomonio.py
-    python3 pacman_aco_v2_com_antiferomonio.py --compare
-    python3 pacman_aco_v2_com_antiferomonio.py --benchmark 5
+    python3 pacman_v2_com_antiferomonio.py
+    python3 pacman_v2_com_antiferomonio.py --compare
+    python3 pacman_v2_com_antiferomonio.py --anti-weight 120 --anti-radius 3.5
 """
 import argparse
 import heapq
@@ -134,11 +133,11 @@ def count_turns(grid, path):
 # --------------------------------------------------------------------------
 # Campo de antiferomonio ao redor dos fantasmas
 # --------------------------------------------------------------------------
-def build_antipheromone(grid, ghost_cells, radius=2.6):
+def build_antipheromone(grid, ghost_cells, radius=3.2):
     """
     Gera repulsao em [0.0, 1.0] ao redor dos fantasmas.
-    Na celula exata do fantasma, repulsao maxima (1.0); decai quadraticamente
-    com a distancia para manter forte repulsao nas celulas vizinhas.
+    1.0 na celula do fantasma e alta intensidade nas redondezas para forcar
+    o contorno largo em torno dos fantasmas.
     """
     rep = [0.0] * grid.n
     if not ghost_cells or radius <= 0:
@@ -154,7 +153,7 @@ def build_antipheromone(grid, ghost_cells, radius=2.6):
             xg, yg = grid.xy[g_idx]
             d = math.hypot(xi - xg, yi - yg)
             if d <= radius:
-                strength = (1.0 - (d / radius)) ** 2
+                strength = (1.0 - (d / radius)) ** 1.5
                 if strength > val:
                     val = strength
         rep[i] = val
@@ -177,26 +176,26 @@ def path_anti_penalty(grid, path, rep, anti_weight):
 # --------------------------------------------------------------------------
 @dataclass
 class ACOParams:
-    M: int = 50                 # formigas
-    K: int = 100                # iteracoes
+    M: int = 50                  # formigas
+    K: int = 100                 # iteracoes
     alpha: float = 1.0
     beta: float = 7.0
-    rho: float = 0.2            # evaporacao
+    rho: float = 0.2             # evaporacao
     Q: float = 1.0
     # --- antiferomonio (fantasmas) ---
-    anti_weight: float = 35.0   # repulsao forte perto dos fantasmas
-    anti_radius: float = 2.6    # raio (em celulas) de influencia do fantasma
+    anti_weight: float = 120.0   # forca do antiferomonio (alto = desvia longe)
+    anti_radius: float = 3.2     # raio de influencia ao redor dos fantasmas
     # --- so MsAACO (valores do artigo) ---
-    a: float = 1.0              # peso de curva na heuristica (Eq. 6)
-    wh_max: float = 0.9         # Eq. 7
-    wh_min: float = 0.2         # Eq. 7
-    k: float = 2.0              # coeficiente de Eq. 7
-    q0_init: float = 0.5        # Eq. 10
-    z: float = 400.0            # Eq. 13
+    a: float = 1.0               # peso de curva na heuristica (Eq. 6)
+    wh_max: float = 0.9          # Eq. 7
+    wh_min: float = 0.2          # Eq. 7
+    k: float = 2.0               # coeficiente de Eq. 7
+    q0_init: float = 0.5         # Eq. 10
+    z: float = 400.0             # Eq. 13
 
 
-def astar(grid, S, T, stop=None, ghost_cells=None, anti_weight=0.0, anti_radius=2.6):
-    """A* (referencia com penalidade opcional de antiferomonio)."""
+def astar(grid, S, T, stop=None, ghost_cells=None, anti_weight=0.0, anti_radius=3.2):
+    """A* com penalidade de antiferomonio (evita redondezas dos fantasmas)."""
     xy = grid.xy
     rep = build_antipheromone(grid, ghost_cells, anti_radius) if ghost_cells and anti_weight > 0 else None
     openh = [(math.dist(xy[S], xy[T]), 0.0, 0.0, S)]
@@ -231,8 +230,8 @@ def astar(grid, S, T, stop=None, ghost_cells=None, anti_weight=0.0, anti_radius=
 
 def run_aco(grid, S, T, mode, p, rng, stop=None, on_iter=None, ghost_cells=None):
     """
-    mode = 'classic' : ACO classico (roleta, eta = 1/d, feromonio uniforme) + antiferomonio
-    mode = 'ms'      : MsAACO (Cui et al., 2024) com as 4 estrategias + antiferomonio
+    mode = 'classic' : ACO classico + antiferomonio
+    mode = 'ms'      : MsAACO (Cui et al., 2024) + antiferomonio (libera contorno quando ha fantasma)
     """
     ms = mode == "ms"
     nbrs, xy, n = grid.nbrs, grid.xy, grid.n
@@ -250,10 +249,12 @@ def run_aco(grid, S, T, mode, p, rng, stop=None, on_iter=None, ghost_cells=None)
             diT = math.dist(xy[i], xy[T])
             dist_from_s[i] = dSi
             dist_to_t[i] = diT
-            tau[i] = dST / (dSi + diT) if (dSi + diT) > 0 else 1.0
+            # Reduz feromonio inicial nas celulas sob influencia de antiferomonio
+            base_tau = dST / (dSi + diT) if (dSi + diT) > 0 else 1.0
+            tau[i] = base_tau / (1.0 + p.anti_weight * rep[i])
     else:
         for i in free:
-            tau[i] = 1.0
+            tau[i] = 1.0 / (1.0 + p.anti_weight * rep[i])
     classic_w = {1.0: 1.0, SQRT2: SQRT2 ** -p.beta}
 
     best_path, best_len, best_cost, best_turns, best_iter = None, math.inf, math.inf, 0, 0
@@ -292,12 +293,15 @@ def run_aco(grid, S, T, mode, p, rng, stop=None, on_iter=None, ghost_cells=None)
                     xt, yt = xy[T]
                     dx_goal = xt - xc
                     dy_goal = yt - yc
-                    guided = [
-                        e for e in cand
-                        if (dx_goal * e[2] + dy_goal * e[3]) > 0
-                    ]
-                    if guided:
-                        cand = guided
+                    # Se ha antiferomonio perto, nao restringe direcao para permitir contornar o fantasma
+                    near_danger = rep[cur] > 0.05 or any(rep[e[0]] > 0.15 for e in cand)
+                    if not near_danger:
+                        guided = [
+                            e for e in cand
+                            if (dx_goal * e[2] + dy_goal * e[3]) > 0
+                        ]
+                        if guided:
+                            cand = guided
 
                     ws = []
                     for j, c, dx, dy in cand:
@@ -311,11 +315,11 @@ def run_aco(grid, S, T, mode, p, rng, stop=None, on_iter=None, ghost_cells=None)
                         G = 1.0 - H
                         denom = max(G * dSj + p.a * is_turn + H * diT, 1e-9)
                         eta_j = ((G + H) / denom) ** p.beta
-                        anti_factor = 1.0 + p.anti_weight * rep[j]
+                        anti_factor = (1.0 + p.anti_weight * rep[j]) ** 2
                         ws.append((ta[j] * eta_j) / anti_factor)
                 else:
                     ws = [
-                        (ta[e[0]] * classic_w[e[1]]) / (1.0 + p.anti_weight * rep[e[0]])
+                        (ta[e[0]] * classic_w[e[1]]) / ((1.0 + p.anti_weight * rep[e[0]]) ** 2)
                         for e in cand
                     ]
 
@@ -368,7 +372,8 @@ def run_aco(grid, S, T, mode, p, rng, stop=None, on_iter=None, ghost_cells=None)
         for path, c_val in good:
             d = p.Q / max(c_val, 1e-6)
             for node in path:
-                tau[node] += d
+                # Deposito reduzido onde ha antiferomonio
+                tau[node] += d / (1.0 + p.anti_weight * rep[node])
         if ms and best_path is not None:
             denom = max((1.0 - p.rho) * best_cost, 1e-6)
             tmax = (100 + 200 * (1 - p.rho)) / denom
@@ -394,7 +399,7 @@ def run_aco(grid, S, T, mode, p, rng, stop=None, on_iter=None, ghost_cells=None)
 # Rota completa: 3 pontos (considerando antiferomonio na escolha da ordem)
 # --------------------------------------------------------------------------
 def plan_route(grid, start, targets, solver, progress=None, ghost_cells=None,
-               anti_weight=0.0, anti_radius=2.6):
+               anti_weight=0.0, anti_radius=3.2):
     nodes = [start] + list(targets)
     pairs = list(combinations(range(len(nodes)), 2))
     legs = {}
@@ -522,12 +527,12 @@ def benchmark(grid, rounds, params, seed):
     rng = random.Random(seed)
     s = grid.idx(*START)
     reach = grid.reachable(s)
-    rows = {"A* (otimo)": [], "ACO classico": [], "MsAACO": []}
+    rows = {"A* (seguro)": [], "ACO classico": [], "MsAACO": []}
     for r in range(rounds):
         pts = pick_targets(grid, reach, rng, s)
         ghost_cells = [g for g in reach if g != s and g not in pts][:4]
         runs = [
-            ("A* (otimo)", lambda a, b: astar(grid, a, b, ghost_cells=ghost_cells, anti_weight=params.anti_weight, anti_radius=params.anti_radius)),
+            ("A* (seguro)", lambda a, b: astar(grid, a, b, ghost_cells=ghost_cells, anti_weight=params.anti_weight, anti_radius=params.anti_radius)),
             ("ACO classico", lambda a, b: run_aco(grid, a, b, "classic", params, random.Random(rng.random()), ghost_cells=ghost_cells)),
             ("MsAACO", lambda a, b: run_aco(grid, a, b, "ms", params, random.Random(rng.random()), ghost_cells=ghost_cells)),
         ]
@@ -591,7 +596,7 @@ class Game:
         import pygame
         self.pg = pygame
         pygame.init()
-        pygame.display.set_caption("Pac-Man Antiferomonio - ACO x MsAACO")
+        pygame.display.set_caption("Pac-Man V2 (Com Antiferomonio) - Desvio dos Fantasmas")
         self.grid, self.params = grid, params
         self.W = grid.w * CELL
         self.H = max(grid.h * CELL, 660)
@@ -634,6 +639,11 @@ class Game:
         if start_compare:
             self.start_round("compare", new_targets=True)
 
+    def refresh_antipheromone(self):
+        self.anti_field = build_antipheromone(
+            self.grid, [g.pos for g in self.ghosts], self.params.anti_radius
+        )
+
     def spawn_fixed_ghosts(self):
         forbidden = {self.start_idx} | set(self.targets)
         candidates = [
@@ -644,9 +654,7 @@ class Game:
             candidates = [i for i in self.reach if i not in forbidden]
         chosen = self.rng.sample(candidates, min(len(GHOST_COLORS), len(candidates)))
         self.ghosts = [FixedGhost(cell_idx, color) for cell_idx, color in zip(chosen, GHOST_COLORS)]
-        self.anti_field = build_antipheromone(
-            self.grid, [g.pos for g in self.ghosts], self.params.anti_radius
-        )
+        self.refresh_antipheromone()
 
     def _reset_pacman_for_step(self, step_label, algo_mode):
         self.current_step_label = step_label
@@ -717,6 +725,8 @@ class Game:
         if new_targets or not self.targets or not self.ghosts:
             self.targets = pick_targets(self.grid, self.reach, self.rng, self.start_idx)
             self.spawn_fixed_ghosts()
+        else:
+            self.refresh_antipheromone()
         self.mode = mode
         self.paused = False
         self.compare_metrics = []
@@ -845,6 +855,18 @@ class Game:
             self.start_round(self.mode, new_targets=False)
         elif k == pg.K_n:
             self.start_round(self.mode, new_targets=True)
+        elif k == pg.K_LEFTBRACKET:
+            if ev.mod & pg.KMOD_SHIFT:
+                self.params.anti_radius = max(0.5, round(self.params.anti_radius - 0.3, 2))
+            else:
+                self.params.anti_weight = max(0.0, round(self.params.anti_weight - 15.0, 1))
+            self.refresh_antipheromone()
+        elif k == pg.K_RIGHTBRACKET:
+            if ev.mod & pg.KMOD_SHIFT:
+                self.params.anti_radius = min(6.0, round(self.params.anti_radius + 0.3, 2))
+            else:
+                self.params.anti_weight = min(500.0, round(self.params.anti_weight + 15.0, 1))
+            self.refresh_antipheromone()
         elif k == pg.K_SPACE:
             self.paused = not self.paused
         elif k == pg.K_p:
@@ -901,9 +923,9 @@ class Game:
             return
         pg = self.pg
         for idx, lvl in enumerate(rep):
-            if lvl > 0.05:
+            if lvl > 0.04:
                 x, y = self.grid.xy[idx]
-                alpha = min(130, int(lvl * 130))
+                alpha = min(145, int(lvl * 145))
                 pg.draw.rect(
                     overlay,
                     (220, 80, 220, alpha),
@@ -958,8 +980,8 @@ class Game:
             if t in self.eaten:
                 continue
             cx, cy = self.cell_center(t)
-            pg.draw.circle(self.screen, RED, (cx, cy), CELL * 0.30 * pulse)
-            pg.draw.circle(self.screen, (255, 160, 160), (cx - 3, cy - 3), 3)
+            pg.draw.circle(self.screen, GREEN, (cx, cy), CELL * 0.30 * pulse)
+            pg.draw.circle(self.screen, (190, 255, 210), (cx - 3, cy - 3), 3)
             label = NAMES[n + 1]
             if self.result:
                 label = str(self.result["order"].index(n + 1) + 1)
@@ -975,12 +997,12 @@ class Game:
         x = self.W + 14
         pg.draw.rect(self.screen, (16, 16, 30), (self.W, 0, PANEL, self.H))
         pg.draw.line(self.screen, WALL_EDGE, (self.W, 0), (self.W, self.H), 2)
-        y = self.text("PAC-MAN (COM ANTIFEROMONIO)", x, 12, YELLOW, self.mid)
+        y = self.text("PAC-MAN V2 (ANTIFEROMONIO)", x, 12, YELLOW, self.mid)
         y = self.text(f"Modo: {MODE_NAMES.get(self.mode, '-')}", x, y + 4, CYAN)
         if self.current_step_label:
             y = self.text(f"Etapa atual: {self.current_step_label}", x, y, WHITE)
-        y = self.text(f"Anti-feromonio: w={self.params.anti_weight:.1f} r={self.params.anti_radius:.1f}", x, y, MAGENTA)
-        y = self.text(f"Pontos comidos: {len(self.eaten)}/3   Passos: {self.steps}", x, y)
+        y = self.text(f"Forca anti: {self.params.anti_weight:.0f}  Raio: {self.params.anti_radius:.1f}", x, y, MAGENTA)
+        y = self.text(f"Frutas (verde): {len(self.eaten)}/3  Passos: {self.steps}", x, y, GREEN)
         y = self.text(f"Velocidade: {self.speed:.0f} cel/s" + ("   [PAUSADO]" if self.paused else ""), x, y)
         y += 6
 
@@ -991,7 +1013,7 @@ class Game:
         elif self.result:
             r = self.result
             ordem = " -> ".join(["P"] + [NAMES[i] for i in r["order"]])
-            y = self.text("ROTA PLANEJADA", x, y, GREEN, self.mid)
+            y = self.text("ROTA PLANEJADA (DESVIO)", x, y, GREEN, self.mid)
             y = self.text(f"Ordem: {ordem}", x, y)
             y = self.text(f"Custo/Tam: {r['length']:.2f}   Curvas: {r['turns']}", x, y)
             y = self.text(f"Tempo: {r['elapsed']:.2f}s   Conv: it {r['conv_mean']:.1f}", x, y)
@@ -1001,25 +1023,31 @@ class Game:
             y = self.text("COMPARACAO (MESMA RODADA)", x, y, YELLOW, self.mid)
             for m in self.compare_metrics:
                 y = self.text(
-                    f"{m['label'][:12]:<12} tam={m['length']:>5.1f} c={m['turns']:>2} {m['elapsed']:>4.2f}s",
+                    f"{m['label'][:12]:<12} tam={m['length']:>5.1f} c={m['turns']:>2} {m['status']}",
                     x, y, CYAN
                 )
 
-        y = self.H - 190
-        for line in ["TECLAS", "setas/WASD  mover (manual)", "1/2/3/4  modo (4 = sequencial)",
-                     "R  repetir   N  novos pontos", "SPACE  pausar   +/-  velocidade",
-                     "P  mostrar/ocultar rota", "M/ESC  menu"]:
+        y = self.H - 215
+        for line in [
+            "TECLAS",
+            "setas/WASD  mover (manual)",
+            "1/2/3/4  modo (4 = sequencial)",
+            "[ / ]  forca anti (- / +)",
+            "{ / }  raio anti  (- / +)",
+            "R  repetir   N  novos pontos",
+            "SPACE  pausar   P  rota   M  menu",
+        ]:
             y = self.text(line, x, y, GRAY if line != "TECLAS" else WHITE)
 
     def draw_menu(self):
         self.screen.fill(BG)
         cx = (self.W + PANEL) // 2
-        s = self.big.render("PAC-MAN (COM ANTIFEROMONIO)", True, YELLOW)
+        s = self.big.render("PAC-MAN V2 (COM ANTIFEROMONIO)", True, YELLOW)
         self.screen.blit(s, (cx - s.get_width() / 2, 100))
         items = [
             ("1", "Manual", "jogue com as setas"),
-            ("2", "ACO classico + antiferomonio", "formigas desviam dos fantasmas"),
-            ("3", "MsAACO + antiferomonio", "ACO do artigo + repulsao de fantasmas"),
+            ("2", "ACO classico + antiferomonio", "desvia das redondezas dos fantasmas"),
+            ("3", "MsAACO + antiferomonio", "ACO do artigo + desvio largo dos fantasmas"),
             ("4", "Comparacao (1 -> 2 -> 3)", "jogue e veja ACO classico e MsAACO em seguida"),
         ]
         y = 200
@@ -1071,8 +1099,8 @@ def main():
     ap.add_argument("--no-diagonal", action="store_true", help="so 4 direcoes")
     ap.add_argument("--ants", type=int, default=50)
     ap.add_argument("--iters", type=int, default=100)
-    ap.add_argument("--anti-weight", type=float, default=35.0)
-    ap.add_argument("--anti-radius", type=float, default=2.6)
+    ap.add_argument("--anti-weight", type=float, default=120.0)
+    ap.add_argument("--anti-radius", type=float, default=3.2)
     args = ap.parse_args()
     grid = Grid(MAP, diagonal=not args.no_diagonal)
     params = ACOParams(
